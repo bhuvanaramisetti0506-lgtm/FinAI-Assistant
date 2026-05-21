@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FinAI Assistant Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800">
+
+    <div class="max-w-7xl mx-auto p-6">
+        <header class="mb-8 pb-4 border-b border-slate-200 flex justify-between items-center">
+            <div>
+                <h1 class="text-3xl font-bold text-indigo-600">FinAI Assistant</h1>
+                <p class="text-sm text-slate-500">AI-Powered Personal Finance Dashboard</p>
+            </div>
+            <span class="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-1 rounded-full">Server Status: Live</span>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Left Side: Charts & Manual Input -->
+            <div class="lg:col-span-2 space-y-8">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                        <h3 class="text-md font-semibold mb-4 text-slate-700">Spending vs Budgets</h3>
+                        <canvas id="budgetChart"></canvas>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                        <h3 class="text-md font-semibold mb-4 text-slate-700">Expense Distribution</h3>
+                        <canvas id="categoryChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Add Transaction Form -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                    <h3 class="text-md font-semibold mb-4 text-slate-700">Add Manual Transaction (SRS Section 3.2)</h3>
+                    <form id="txForm" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <input type="text" id="txDesc" placeholder="Description (e.g., Target)" class="p-2 border border-slate-200 rounded-lg text-sm bg-slate-50 focus:bg-white focus:outline-indigo-500" required>
+                        <select id="txCat" class="p-2 border border-slate-200 rounded-lg text-sm bg-slate-50 focus:bg-white focus:outline-indigo-500">
+                            <option value="Food & Dining">Food & Dining</option>
+                            <option value="Entertainment">Entertainment</option>
+                            <option value="Transportation">Transportation</option>
+                        </select>
+                        <input type="number" step="0.01" id="txAmt" placeholder="Amount ($)" class="p-2 border border-slate-200 rounded-lg text-sm bg-slate-50 focus:bg-white focus:outline-indigo-500" required>
+                        <button type="submit" class="bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition py-2">Log Expense</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Right Side: AI Assistant Chat Box -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 flex flex-col h-[550px]">
+                <div class="p-4 border-b border-slate-100 bg-indigo-50 rounded-t-2xl">
+                    <h3 class="text-sm font-bold text-indigo-900">Interactive AI Copilot (SRS Section 3.5)</h3>
+                    <p class="text-xs text-indigo-700">Ask about your spending patterns or budget limits</p>
+                </div>
+                
+                <div id="chatTrack" class="flex-1 p-4 overflow-y-auto space-y-3 text-sm flex flex-col">
+                    <div class="bg-slate-100 p-3 rounded-xl max-w-[85%] self-start text-slate-700">
+                        Hello! I am scanning your live financial analytics. Ask me things like "Have I overspent on food?" or "Summarize my layout."
+                    </div>
+                </div>
+
+                <form id="chatForm" class="p-3 border-t border-slate-100 flex gap-2">
+                    <input type="text" id="chatInput" placeholder="Ask FinAI..." class="flex-1 p-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500" required>
+                    <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 transition">Send</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "/api";
+        let budgetChart, categoryChart;
+
+        async function refreshDashboardData() {
+            const res = await fetch(`${API_BASE}/data`);
+            const data = await res.json();
+            
+            const categoryTotals = {};
+            data.transactions.forEach(tx => {
+                categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + tx.amount;
+            });
+
+            const labels = Object.keys(data.budgets);
+            const budgetValues = labels.map(l => data.budgets[l]);
+            const spendValues = labels.map(l => categoryTotals[l] || 0);
+
+            // Automatically turns overspent categories RED (SRS Section 3.3)
+            const backgroundColors = spendValues.map((spend, index) => {
+                return spend > budgetValues[index] ? 'rgba(239, 68, 68, 0.85)' : 'rgba(79, 70, 229, 0.85)';
+            });
+
+            if (budgetChart) { budgetChart.destroy(); categoryChart.destroy(); }
+
+            const ctx1 = document.getElementById('budgetChart').getContext('2d');
+            budgetChart = new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Current Spending', data: spendValues, backgroundColor: backgroundColors },
+                        { label: 'Budget Limit', data: budgetValues, backgroundColor: 'rgba(226, 232, 240, 0.7)' }
+                    ]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+
+            const ctx2 = document.getElementById('categoryChart').getContext('2d');
+            categoryChart = new Chart(ctx2, {
+                type: 'pie',
+                data: {
+                    labels: Object.keys(categoryTotals),
+                    datasets: [{ data: Object.values(categoryTotals), backgroundColor: ['#4f46e5', '#06b6d4', '#f59e0b', '#10b981'] }]
+                },
+                options: { responsive: true }
+            });
+        }
+
+        document.getElementById('txForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                description: document.getElementById('txDesc').value,
+                category: document.getElementById('txCat').value,
+                amount: parseFloat(document.getElementById('txAmt').value),
+                date: new Date().toISOString().split('T')[0]
+            };
+
+            await fetch(`${API_BASE}/transaction`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            document.getElementById('txForm').reset();
+            await refreshDashboardData();
+        });
+
+        document.getElementById('chatForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const track = document.getElementById('chatTrack');
+            const input = document.getElementById('chatInput');
+            const userMsg = input.value;
+            input.value = '';
+
+            track.innerHTML += `<div class="bg-indigo-600 text-white p-3 rounded-xl max-w-[85%] self-end ml-auto mb-2">${userMsg}</div>`;
+            track.scrollTop = track.scrollHeight;
+
+            const res = await fetch(`${API_BASE}/chat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: userMsg })
+            });
+            const data = await res.json();
+
+            track.innerHTML += `<div class="bg-slate-100 p-3 rounded-xl max-w-[85%] text-slate-700 self-start mb-2">${data.reply}</div>`;
+            track.scrollTop = track.scrollHeight;
+        });
+
+        window.onload = refreshDashboardData;
+    </script>
+</body>
+</html>
